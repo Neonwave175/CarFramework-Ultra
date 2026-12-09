@@ -51,15 +51,20 @@ def main() -> None:
                     continue
 
                 delta = decoded.astype(np.int16) - 128
-                # Ignore tiny AVIF noise (+/- 2 levels around neutral 128)
-                delta[np.abs(delta) <= 2] = 0
+                # Zero out small codec noise around neutral 128
+                delta[np.abs(delta) <= 4] = 0
+
+                # Estimate residual per-channel bias from quiet/near-zero pixels (1, 2, 3 after deadband)
+                quiet_mask = (np.abs(delta) > 0) & (np.abs(delta) < 12)
+                for c in range(3):
+                    ch = delta[:, :, c]
+                    q = ch[quiet_mask[:, :, c]]
+                    if q.size > 0:
+                        ch -= int(np.round(np.mean(q)))
+
                 reconstructed = np.clip(reconstructed.astype(np.int16) + delta, 0, 255).astype(np.uint8)
                 last_frame_id = frame_id
 
-
-                delta = decoded.astype(np.int16) - 128
-                reconstructed = np.clip(reconstructed.astype(np.int16) + delta, 0, 255).astype(np.uint8)
-                last_frame_id = frame_id
 
             if reconstructed is not None:
                 cv2.imshow(WINDOW_NAME, reconstructed)
