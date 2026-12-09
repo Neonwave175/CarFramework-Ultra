@@ -1,10 +1,13 @@
+import struct
 import socket
 import cv2
 import numpy as np
 
 LISTEN_HOST = "0.0.0.0"
 LISTEN_PORT = 5005
-WINDOW_NAME = "AVIF Diff Stream"
+WINDOW_NAME = "Reconstructed Stream"
+HEADER_FMT = "!BI"
+HEADER_SIZE = struct.calcsize(HEADER_FMT)
 
 
 def main() -> None:
@@ -12,7 +15,10 @@ def main() -> None:
     sock.bind((LISTEN_HOST, LISTEN_PORT))
     sock.settimeout(1.0)
 
-    print(f"Listening for UDP AVIF diff stream on {LISTEN_HOST}:{LISTEN_PORT}...")
+    reconstructed: np.ndarray | None = None
+    last_frame_id: int | None = None
+
+    print(f"Listening for UDP AVIF stream on {LISTEN_HOST}:{LISTEN_PORT}...")
 
     try:
         while True:
@@ -23,13 +29,34 @@ def main() -> None:
                     break
                 continue
 
-            arr = np.frombuffer(data, dtype=np.uint8)
-            diff = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-            if diff is None:
-                print(f"Dropped/corrupt packet ({len(data)} bytes) from {addr[0]}")
+            if len(data) <= HEADER_SIZE:
                 continue
 
-            cv2.imshow(WINDOW_NAME, diff)
+            msg_type, frame_id = struct.unpack(HEADER_FMT, data[:HEADER_SIZE])
+            encoded = np.frombuffer(data[HEADER_SIZE:], dtype=np.uint8)
+            decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+            if decoded is None:
+                print(f"Dropped/corrupt frame {frame_id} from {addr[0]}")
+                continue
+
+            if msg_type == 0:
+                # Keyframe resets state cleanly
+                reconstructed = decoded
+                last_frame_id = frame_id
+            elif msg_type == 1:
+                # Skip diff if a prior packet was dropped or no keyframe exists yet
+                if reconstructed is None or last_frame_id is None or frame_id != last_frame_id + 1:
+                    reconstructed = None
+                    last_frame_id = None
+                    continue
+
+                delta = decoded.astype(np.int16) - 128
+                reconstructed = np.clip(reconstructed.astype(np.int16) + delta, 0, 255).astype(np.uint8)
+                last_frame_id = frame_id
+
+            if reconstructed is not None:
+                cv2.imshow(WINDOW_NAME, reconstructed)
+
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
     finally:
