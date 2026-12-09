@@ -1,20 +1,25 @@
 import cv2
 import time
-
+import asyncio
 import send
 
 TARGET_FPS = 24.0
 FRAME_PERIOD = 1.0 / TARGET_FPS
 
 cap = cv2.VideoCapture(0)
-try:
-    ret, old_frame = cap.read()
-    while True:
-        t = time.perf_counter()
-        ret, frame = cap.read()
-        if not ret:
-            print("Failed to grab frame")
-            break
-
-finally:
-    cap.release()
+def main()
+    try:
+        ret, old_frame = cap.read()
+        while True:
+            t = time.perf_counter()
+            ret, frame = cap.read()
+            if not ret:
+                print("Failed to grab frame")
+                break
+            send.send()
+            work_time = time.perf_counter() - t
+            sleep_time = FRAME_PERIOD - work_time
+            if sleep_time > 0:
+                time.sleep(sleep_time)
+    finally:
+        cap.release()
